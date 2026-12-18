@@ -217,18 +217,49 @@ function tryRedirect(){
   const entry = links[code];
   const app = document.getElementById("app");
   if(entry && entry.url){
-    app.innerHTML = `<div class="redirect-box"><p>Redirecting…</p><p class="sub">${entry.url}</p></div>`;
-    setTimeout(()=>{ window.location.href = entry.url; }, 400);
+    window.location.replace(entry.url);
   } else {
     app.innerHTML = `<div class="redirect-box"><p>⚠️ Ye link is browser mein nahi mila.</p><p class="sub">Short links sirf usi device/browser par kaam karte hain jahan bane the.</p><button class="secondary" onclick="location.hash='';location.reload();">Tool par wapas jao</button></div>`;
   }
   return true;
 }
 
-if(!tryRedirect()) renderMain();
-window.addEventListener("hashchange", () => {
-  if(!tryRedirect()) renderMain();
-});
+const AUTH_KEY = "url_shortener_auth_v1";
+const AUTH_USER = "fiaz";
+const AUTH_PASS = "TrickizmGu2026!";
+
+function renderLogin(){
+  const app = document.getElementById("app");
+  app.innerHTML = `
+    <div class="card" style="margin-top:40px;">
+      <h1>🔒 Login Required</h1>
+      <p class="sub">Sirf tum hi is tool ko use kar sakte ho.</p>
+      <input id="authUser" type="text" placeholder="Username" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:transparent;color:var(--text);box-sizing:border-box;margin-bottom:8px;">
+      <input id="authPass" type="password" placeholder="Password" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:transparent;color:var(--text);box-sizing:border-box;">
+      <button id="loginBtn">Login</button>
+      <div class="note" id="loginError"></div>
+    </div>
+  `;
+  document.getElementById("loginBtn").onclick = () => {
+    const u = document.getElementById("authUser").value.trim();
+    const p = document.getElementById("authPass").value;
+    if(u === AUTH_USER && p === AUTH_PASS){
+      localStorage.setItem(AUTH_KEY, "1");
+      renderMain();
+    } else {
+      document.getElementById("loginError").textContent = "❌ Username ya password ghalat hai.";
+    }
+  };
+}
+
+function boot(){
+  if(tryRedirect()) return;
+  if(localStorage.getItem(AUTH_KEY) === "1") renderMain();
+  else renderLogin();
+}
+
+boot();
+window.addEventListener("hashchange", boot);
 </script>
 </body>
 </html>
