@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="ur">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>URL Shortener</title>
+<meta name="claude:search" content="A simple URL shortener tool: paste a long link, tap Generate, get a short clickable link that redirects back to the original URL. Stores the mapping in the browser, shows recent links, and has a one-tap copy button. Looks like a clean card-based utility app.">
+<style>
+:root{
+  --bg:#f3f4f6; --card:#ffffff; --text:#111827; --muted:#6b7280;
+  --accent:#4f46e5; --accent-text:#ffffff; --border:#e5e7eb; --danger:#dc2626;
+  color-scheme: light;
+  box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px);
+  padding-bottom:env(safe-area-inset-bottom,0px);
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0f1115; --card:#1a1d24; --text:#f3f4f6; --muted:#9ca3af;
+    --accent:#818cf8; --accent-text:#0f1115; --border:#2a2e38; --danger:#f87171;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0f1115; --card:#1a1d24; --text:#f3f4f6; --muted:#9ca3af;
+  --accent:#818cf8; --accent-text:#0f1115; --border:#2a2e38; --danger:#f87171;
+}
+html,body{height:100%;}
+body{
+  margin:0; background:var(--bg); color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
+  display:flex; justify-content:center;
+}
+.wrap{ width:100%; max-width:480px; padding:24px 16px 40px; }
+h1{ font-size:1.3rem; margin:0 0 4px; }
+p.sub{ color:var(--muted); margin:0 0 20px; font-size:.9rem; }
+.card{
+  background:var(--card); border:1px solid var(--border); border-radius:14px;
+  padding:16px; margin-bottom:16px;
+}
+textarea{
+  width:100%; min-height:70px; resize:vertical; padding:10px 12px;
+  border-radius:10px; border:1px solid var(--border); background:transparent;
+  color:var(--text); font-size:.95rem; font-family:inherit; box-sizing:border-box;
+}
+button{
+  background:var(--accent); color:var(--accent-text); border:none;
+  padding:12px 16px; border-radius:10px; font-size:.95rem; font-weight:600;
+  cursor:pointer; width:100%; margin-top:10px;
+}
+button.secondary{
+  background:transparent; color:var(--accent); border:1px solid var(--accent);
+  width:auto; padding:8px 12px; margin-top:0; font-size:.85rem;
+}
+.result{
+  margin-top:14px; padding:12px; border-radius:10px; background:var(--bg);
+  border:1px solid var(--border); word-break:break-all; font-size:.9rem;
+  display:none;
+}
+.result.show{display:block;}
+.row{display:flex; gap:8px; align-items:center; margin-top:8px; flex-wrap:wrap;}
+.history-item{
+  display:flex; justify-content:space-between; gap:8px; padding:10px 0;
+  border-bottom:1px solid var(--border); font-size:.85rem; align-items:center;
+}
+.history-item:last-child{border-bottom:none;}
+.orig{color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:60%;}
+.short{color:var(--accent); font-weight:600;}
+.note{font-size:.78rem; color:var(--muted); margin-top:10px; line-height:1.4;}
+.empty{color:var(--muted); font-size:.85rem; text-align:center; padding:10px 0;}
+.toast{
+  position:fixed; bottom:calc(20px + env(safe-area-inset-bottom,0px)); left:50%;
+  transform:translateX(-50%); background:var(--accent); color:var(--accent-text);
+  padding:8px 16px; border-radius:20px; font-size:.85rem; opacity:0; transition:opacity .2s;
+  pointer-events:none;
+}
+.toast.show{opacity:1;}
+.redirect-box{ text-align:center; padding:40px 16px; }
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+<div class="toast" id="toast"></div>
+
+<script>
+const STORE_KEY = "url_shortener_links_v1";
+
+function loadLinks(){
+  try{ return JSON.parse(localStorage.getItem(STORE_KEY) || "{}"); }
+  catch(e){ return {}; }
+}
+function saveLinks(obj){
+  try{ localStorage.setItem(STORE_KEY, JSON.stringify(obj)); }catch(e){}
+}
+function genCode(len=6){
+  const chars = "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let s = "";
+  for(let i=0;i<len;i++) s += chars[Math.floor(Math.random()*chars.length)];
+  return s;
+}
+function isValidUrl(str){
+  try{ const u = new URL(str); return u.protocol === "http:" || u.protocol === "https:"; }
+  catch(e){ return false; }
+}
+function showToast(msg){
+  const t = document.getElementById("toast");
+  t.textContent = msg; t.classList.add("show");
+  setTimeout(()=>t.classList.remove("show"), 1500);
+}
+
+function buildShortUrl(code){
+  return location.origin + location.pathname + "#" + code;
+}
+
+function renderMain(){
+  const links = loadLinks();
+  const entries = Object.entries(links).sort((a,b)=> (b[1].ts||0)-(a[1].ts||0));
+  const app = document.getElementById("app");
+  app.innerHTML = `
+    <h1>🔗 URL Shortener</h1>
+    <p class="sub">Long URL paste karo, Generate dabao.</p>
+    <div class="card">
+      <textarea id="longUrl" placeholder="https://example.com/bohot-lamba-sa-url..."></textarea>
+      <button id="genBtn">Generate Short Link</button>
+      <div class="result" id="result"></div>
+      <div class="note">⚠️ Ye link sirf isi browser/device par kaam karega, kyunki koi server nahi hai — mapping is browser ki storage mein save hoti hai.</div>
+    </div>
+    <div class="card">
+      <div class="row" style="justify-content:space-between;">
+        <strong style="font-size:.9rem;">Recent Links</strong>
+        ${entries.length ? '<button class="secondary" id="clearBtn">Clear All</button>' : ''}
+      </div>
+      <div id="history" style="margin-top:8px;">
+        ${entries.length ? entries.map(([code,v])=>`
+          <div class="history-item">
+            <span class="orig" title="${v.url}">${v.url}</span>
+            <span class="short" data-code="${code}" style="cursor:pointer;">#${code} 📋</span>
+          </div>
+        `).join("") : '<div class="empty">Abhi koi link nahi bana.</div>'}
+      </div>
+    </div>
+  `;
+
+  document.getElementById("genBtn").onclick = () => {
+    const input = document.getElementById("longUrl");
+    let val = input.value.trim();
+    if(!val){ showToast("Pehle URL daalo"); return; }
+    if(!/^https?:\/\//i.test(val)) val = "https://" + val;
+    if(!isValidUrl(val)){ showToast("Ye valid URL nahi lag raha"); return; }
+
+    const links = loadLinks();
+    let code = genCode();
+    while(links[code]) code = genCode();
+    links[code] = { url: val, ts: Date.now() };
+    saveLinks(links);
+
+    const shortUrl = buildShortUrl(code);
+    const resultEl = document.getElementById("result");
+    resultEl.classList.add("show");
+    resultEl.innerHTML = `
+      <div><strong>Short link:</strong></div>
+      <div class="short" style="margin:6px 0;">${shortUrl}</div>
+      <div class="row">
+        <button class="secondary" id="copyBtn">📋 Copy</button>
+      </div>
+    `;
+    document.getElementById("copyBtn").onclick = () => copyText(shortUrl);
+    input.value = "";
+    renderHistoryOnly();
+  };
+
+  bindHistoryClicks();
+
+  const clearBtn = document.getElementById("clearBtn");
+  if(clearBtn) clearBtn.onclick = () => {
+    saveLinks({});
+    renderMain();
+  };
+}
+
+function renderHistoryOnly(){
+  const links = loadLinks();
+  const entries = Object.entries(links).sort((a,b)=> (b[1].ts||0)-(a[1].ts||0));
+  const hist = document.getElementById("history");
+  if(!hist) return;
+  hist.innerHTML = entries.length ? entries.map(([code,v])=>`
+    <div class="history-item">
+      <span class="orig" title="${v.url}">${v.url}</span>
+      <span class="short" data-code="${code}" style="cursor:pointer;">#${code} 📋</span>
+    </div>
+  `).join("") : '<div class="empty">Abhi koi link nahi bana.</div>';
+  bindHistoryClicks();
+}
+
+function bindHistoryClicks(){
+  document.querySelectorAll(".short[data-code]").forEach(el=>{
+    el.onclick = () => copyText(buildShortUrl(el.getAttribute("data-code")));
+  });
+}
+
+function copyText(text){
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(text).then(()=>showToast("Copy ho gaya!")).catch(()=>fallbackCopy(text));
+  } else fallbackCopy(text);
+}
+function fallbackCopy(text){
+  const ta = document.createElement("textarea");
+  ta.value = text; document.body.appendChild(ta); ta.select();
+  try{ document.execCommand("copy"); showToast("Copy ho gaya!"); }catch(e){ showToast("Copy nahi hua"); }
+  document.body.removeChild(ta);
+}
+
+function tryRedirect(){
+  const code = location.hash.replace("#","").trim();
+  if(!code) return false;
+  const links = loadLinks();
+  const entry = links[code];
+  const app = document.getElementById("app");
+  if(entry && entry.url){
+    app.innerHTML = `<div class="redirect-box"><p>Redirecting…</p><p class="sub">${entry.url}</p></div>`;
+    setTimeout(()=>{ window.location.href = entry.url; }, 400);
+  } else {
+    app.innerHTML = `<div class="redirect-box"><p>⚠️ Ye link is browser mein nahi mila.</p><p class="sub">Short links sirf usi device/browser par kaam karte hain jahan bane the.</p><button class="secondary" onclick="location.hash='';location.reload();">Tool par wapas jao</button></div>`;
+  }
+  return true;
+}
+
+if(!tryRedirect()) renderMain();
+window.addEventListener("hashchange", () => {
+  if(!tryRedirect()) renderMain();
+});
+</script>
+</body>
+</html>
